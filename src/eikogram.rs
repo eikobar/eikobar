@@ -43,10 +43,12 @@ impl Default for DrawingOptions {
 /// Projects `bars` into the format-free Eikogram Drawing Model.
 ///
 /// The drawing's canvas is `bars.total_width()` modules wide and
-/// `options.bar_height` modules high. The first item fills the canvas with
-/// `options.light`; each dark element of the bar symbol follows as a filled
-/// rectangle in `options.dark`, at its module position (left quiet zone
-/// included).
+/// `options.bar_height` modules high for a linear symbol; a stacked symbol
+/// (`rows > 1`) draws each row as a band `options.bar_height` modules high,
+/// so its canvas is `rows · options.bar_height` high. The first item fills
+/// the canvas with `options.light`; each dark element of the bar symbol
+/// follows as a filled rectangle in `options.dark`, at its module position
+/// (left quiet zone included).
 ///
 /// # Errors
 ///
@@ -63,7 +65,8 @@ pub fn to_drawing(bars: &Bars, options: &DrawingOptions) -> Result<Drawing, Loss
         ));
     }
     let width = bars.total_width() as f64;
-    let height = options.bar_height;
+    let row_count = bars.rows.max(1);
+    let height = options.bar_height * row_count as f64;
     let canvas = Canvas {
         width,
         height,
@@ -86,24 +89,27 @@ pub fn to_drawing(bars: &Bars, options: &DrawingOptions) -> Result<Drawing, Loss
         }),
         ..Draw::default()
     }));
-    let mut x = f64::from(bars.quiet_zone.left);
-    for element in bars.elements() {
-        if element.dark {
-            items.push(Item::Draw(Draw {
-                paint: solid_paint(options.dark),
-                arrangement: Arrangement::RegionFillFirst,
-                body: DrawBody::Shape(ShapeDraw {
-                    kind: ShapeKind::Rect {
-                        x,
-                        y: 0.0,
-                        width: element.modules as f64,
-                        height,
-                    },
-                }),
-                ..Draw::default()
-            }));
+    for row_index in 0..row_count {
+        let row_y = row_index as f64 * options.bar_height;
+        let mut x = f64::from(bars.quiet_zone.left);
+        for element in bars.row_elements(row_index) {
+            if element.dark {
+                items.push(Item::Draw(Draw {
+                    paint: solid_paint(options.dark),
+                    arrangement: Arrangement::RegionFillFirst,
+                    body: DrawBody::Shape(ShapeDraw {
+                        kind: ShapeKind::Rect {
+                            x,
+                            y: row_y,
+                            width: element.modules as f64,
+                            height: options.bar_height,
+                        },
+                    }),
+                    ..Draw::default()
+                }));
+            }
+            x += element.modules as f64;
         }
-        x += element.modules as f64;
     }
     Ok(Drawing { canvas, items })
 }
@@ -146,6 +152,42 @@ mod tests {
             None,
         )
         .unwrap()
+    }
+
+    #[test]
+    fn stacked_symbols_draw_one_band_per_row() {
+        let bars = crate::Pdf417::encode_with(
+            "HELLO",
+            &crate::Pdf417Options::default()
+                .with_compaction(crate::Compaction::Text)
+                .with_ec_level(0)
+                .with_columns(2)
+                .with_rows(4),
+        )
+        .unwrap()
+        .to_bars()
+        .unwrap();
+        let drawing = to_drawing(&bars, &DrawingOptions::default()).unwrap();
+        assert_eq!(drawing.canvas.width, 107.0);
+        assert_eq!(drawing.canvas.height, 4.0 * DEFAULT_BAR_HEIGHT);
+        let rects = shape_rects(&drawing);
+        assert_eq!(rects[0], (0.0, 0.0, 107.0, 4.0 * DEFAULT_BAR_HEIGHT));
+        let dark: Vec<_> = rects.iter().skip(1).copied().collect();
+        let dark_count: usize = (0..4)
+            .map(|row| {
+                bars.row_elements(row)
+                    .iter()
+                    .filter(|element| element.dark)
+                    .count()
+            })
+            .sum();
+        assert_eq!(dark.len(), dark_count);
+        for (index, row) in (0..4).enumerate() {
+            let expected_y = index as f64 * DEFAULT_BAR_HEIGHT;
+            let first = dark.iter().find(|rect| rect.1 == expected_y).unwrap();
+            assert_eq!(first.0, 2.0, "left quiet zone of row {row}");
+            assert_eq!(first.3, DEFAULT_BAR_HEIGHT);
+        }
     }
 
     fn shape_rects(drawing: &Drawing) -> Vec<(f64, f64, f64, f64)> {

@@ -125,7 +125,8 @@ fn escape_xml(text: &str) -> String {
 
 /// Appends one `<rect>` per dark element of `bars`, starting at `x_offset`
 /// modules from the left edge of the canvas and applying the left quiet
-/// zone.
+/// zone. `height` is the height of one row: a stacked symbol draws its rows
+/// as horizontal bands of `height` modules from `y` downward.
 fn push_dark_rects(
     out: &mut String,
     bars: &Bars,
@@ -135,27 +136,35 @@ fn push_dark_rects(
     options: &SvgOptions,
 ) {
     let height_text = number(height);
-    let mut x = x_offset + f64::from(bars.quiet_zone.left);
-    for element in bars.elements() {
-        if element.dark {
-            out.push_str(&format!(
-                "<rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" fill=\"{}\"/>\n",
-                number(x),
-                number(y),
-                element.modules,
-                height_text,
-                options.dark
-            ));
+    let row_count = bars.rows.max(1);
+    for row_index in 0..row_count {
+        let row_y = y + row_index as f64 * height;
+        let row_y_text = number(row_y);
+        let mut x = x_offset + f64::from(bars.quiet_zone.left);
+        for element in bars.row_elements(row_index) {
+            if element.dark {
+                out.push_str(&format!(
+                    "<rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" fill=\"{}\"/>\n",
+                    number(x),
+                    row_y_text,
+                    element.modules,
+                    height_text,
+                    options.dark
+                ));
+            }
+            x += element.modules as f64;
         }
-        x += element.modules as f64;
     }
 }
 
 /// Renders `bars` as an SVG document.
 ///
 /// The `viewBox` is in module units — the left quiet zone, the symbol and
-/// the right quiet zone across, and `options.bar_height` high. The `width`
-/// and `height` attributes scale the viewBox by `options.module_size`.
+/// the right quiet zone across, and `options.bar_height` high for a linear
+/// symbol (`rows == 1`). A stacked symbol (`rows > 1`, PDF417) draws each
+/// row as a band `options.bar_height` modules high, so its `viewBox` is
+/// `rows · options.bar_height` high. The `width` and `height` attributes
+/// scale the viewBox by `options.module_size`.
 ///
 /// # Errors
 ///
@@ -165,7 +174,7 @@ fn push_dark_rects(
 pub fn to_svg(bars: &Bars, options: &SvgOptions) -> Result<String, LossReport> {
     check_options(options)?;
     let total_width = bars.total_width();
-    let height = options.bar_height;
+    let height = options.bar_height * bars.rows.max(1) as f64;
     let height_text = number(height);
     let mut out = String::new();
     out.push_str(&format!(
@@ -178,7 +187,7 @@ pub fn to_svg(bars: &Bars, options: &SvgOptions) -> Result<String, LossReport> {
         "<rect width=\"{total_width}\" height=\"{height_text}\" fill=\"{light}\"/>\n",
         light = options.light
     ));
-    push_dark_rects(&mut out, bars, 0.0, 0.0, height, options);
+    push_dark_rects(&mut out, bars, 0.0, 0.0, options.bar_height, options);
     out.push_str("</svg>\n");
     Ok(out)
 }
@@ -247,7 +256,7 @@ pub fn document_to_svg(document: &BarDocument, options: &SvgOptions) -> Result<S
             options.bar_height,
             options,
         );
-        y += options.bar_height;
+        y += options.bar_height * item.bars.rows.max(1) as f64;
         if let Some(caption) = &item.caption {
             body.push_str(&format!(
                 "<text x=\"{}\" y=\"{}\" font-size=\"{}\" text-anchor=\"middle\" font-family=\"ui-monospace, SFMono-Regular, Menlo, monospace\" fill=\"{}\">{}</text>\n",
@@ -306,6 +315,10 @@ mod tests {
             Symbology::Ean13 => Ean13::encode("5901234123457").unwrap().to_bars().unwrap(),
             Symbology::UpcA => UpcA::encode("036000291452").unwrap().to_bars().unwrap(),
             Symbology::Code39 => Code39::encode("EIKOBAR").unwrap().to_bars().unwrap(),
+            Symbology::Pdf417 => crate::Pdf417::encode("EIKOBAR PDF417")
+                .unwrap()
+                .to_bars()
+                .unwrap(),
         }
     }
 
@@ -472,6 +485,7 @@ mod tests {
             symbology: Symbology::Code39,
             data: "A".to_string(),
             modules: vec![true, false, true],
+            rows: 1,
             quiet_zone: QuietZone::new(0, 0),
             checksum: None,
         };

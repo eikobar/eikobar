@@ -1076,6 +1076,7 @@ mod tests {
                 modules.extend_from_slice(&stop_modules());
                 modules
             },
+            rows: 1,
             quiet_zone: QUIET_ZONE,
             checksum: Some(Checksum::new(ChecksumAlgorithm::Modulo103, 104 % 103)),
         };
@@ -1114,6 +1115,7 @@ mod tests {
             symbology: Symbology::Code128,
             data: String::new(),
             modules,
+            rows: 1,
             quiet_zone: QUIET_ZONE,
             checksum: Some(Checksum::new(ChecksumAlgorithm::Modulo103, 0)),
         };
@@ -1137,6 +1139,7 @@ mod tests {
             symbology: Symbology::Code128,
             data: String::new(),
             modules,
+            rows: 1,
             quiet_zone: QUIET_ZONE,
             checksum: Some(Checksum::new(ChecksumAlgorithm::Modulo103, 0)),
         };
@@ -1153,6 +1156,7 @@ mod tests {
             symbology: Symbology::Code128,
             data: String::new(),
             modules,
+            rows: 1,
             quiet_zone: QUIET_ZONE,
             checksum: Some(Checksum::new(ChecksumAlgorithm::Modulo103, 0)),
         };

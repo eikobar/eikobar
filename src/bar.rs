@@ -3,7 +3,7 @@
 
 use crate::projection::LossReport;
 
-/// The linear bar-code symbologies of the Eikobar model.
+/// The bar-code symbologies of the Eikobar model.
 ///
 /// The super-model carries the symbology a symbol belongs to so that a
 /// consumer can dispatch on it without decoding the modules; the vocabulary
@@ -24,19 +24,25 @@ pub enum Symbology {
     /// Code 39 (ISO/IEC 16388): 43 characters, 9 elements per character,
     /// `*` start/stop delimiters and a one-module inter-character gap.
     Code39,
+    /// PDF417 (ISO/IEC 15438): a stacked symbol of 3–90 rows, 1–30 data
+    /// columns per row and 17-module codewords drawn from three clusters,
+    /// with text, byte and numeric compaction and Reed-Solomon error
+    /// correction over GF(929).
+    Pdf417,
 }
 
 impl Symbology {
     /// Every symbology the crate models, in a stable order.
-    pub const ALL: [Symbology; 4] = [
+    pub const ALL: [Symbology; 5] = [
         Symbology::Code128,
         Symbology::Ean13,
         Symbology::UpcA,
         Symbology::Code39,
+        Symbology::Pdf417,
     ];
 
     /// The machine-readable lower-case name (`code128`, `ean13`, `upca`,
-    /// `code39`).
+    /// `code39`, `pdf417`).
     #[must_use]
     pub const fn name(self) -> &'static str {
         match self {
@@ -44,10 +50,12 @@ impl Symbology {
             Symbology::Ean13 => "ean13",
             Symbology::UpcA => "upca",
             Symbology::Code39 => "code39",
+            Symbology::Pdf417 => "pdf417",
         }
     }
 
-    /// The display title (`Code 128`, `EAN-13`, `UPC-A`, `Code 39`).
+    /// The display title (`Code 128`, `EAN-13`, `UPC-A`, `Code 39`,
+    /// `PDF417`).
     #[must_use]
     pub const fn title(self) -> &'static str {
         match self {
@@ -55,6 +63,7 @@ impl Symbology {
             Symbology::Ean13 => "EAN-13",
             Symbology::UpcA => "UPC-A",
             Symbology::Code39 => "Code 39",
+            Symbology::Pdf417 => "PDF417",
         }
     }
 
@@ -65,6 +74,7 @@ impl Symbology {
             Symbology::Code128 => "ISO/IEC 15417",
             Symbology::Ean13 | Symbology::UpcA => "ISO/IEC 15420; GS1 General Specifications",
             Symbology::Code39 => "ISO/IEC 16388",
+            Symbology::Pdf417 => "ISO/IEC 15438",
         }
     }
 
@@ -72,8 +82,9 @@ impl Symbology {
     /// side of the symbol.
     ///
     /// EAN-13 carries the larger left margin that holds the outside first
-    /// digit (11 modules left, 7 right); UPC-A is even (9/9); Code 128 and
-    /// Code 39 require 10 modules on each side.
+    /// digit (11 modules left, 7 right); UPC-A is even (9/9); Code 128,
+    /// Code 39 and PDF417 require 10, 10 and 2 modules on each side
+    /// (PDF417 also requires two modules above and below the stack).
     #[must_use]
     pub const fn quiet_zone(self) -> QuietZone {
         match self {
@@ -81,6 +92,7 @@ impl Symbology {
             Symbology::Ean13 => QuietZone::new(11, 7),
             Symbology::UpcA => QuietZone::symmetric(9),
             Symbology::Code39 => QuietZone::symmetric(10),
+            Symbology::Pdf417 => QuietZone::symmetric(2),
         }
     }
 
@@ -92,6 +104,7 @@ impl Symbology {
             Symbology::Code128 => Some(ChecksumAlgorithm::Modulo103),
             Symbology::Ean13 | Symbology::UpcA => Some(ChecksumAlgorithm::Modulo10),
             Symbology::Code39 => None,
+            Symbology::Pdf417 => Some(ChecksumAlgorithm::ReedSolomon),
         }
     }
 }
@@ -152,15 +165,19 @@ pub enum ChecksumAlgorithm {
     Modulo10,
     /// The Code 128 weighted modulo-103 check symbol (ISO/IEC 15417).
     Modulo103,
+    /// The PDF417 Reed-Solomon error correction over GF(929) (ISO/IEC
+    /// 15438): 2, 4, 8, 16, 32, 64, 128, 256 or 512 check codewords.
+    ReedSolomon,
 }
 
 impl ChecksumAlgorithm {
-    /// The machine-readable name (`modulo-10`, `modulo-103`).
+    /// The machine-readable name (`modulo-10`, `modulo-103`, `reed-solomon`).
     #[must_use]
     pub const fn name(self) -> &'static str {
         match self {
             ChecksumAlgorithm::Modulo10 => "modulo-10",
             ChecksumAlgorithm::Modulo103 => "modulo-103",
+            ChecksumAlgorithm::ReedSolomon => "reed-solomon",
         }
     }
 }
@@ -168,7 +185,9 @@ impl ChecksumAlgorithm {
 /// The check value a symbol carries: the algorithm and the resolved value.
 ///
 /// For EAN-13 and UPC-A the value is the check digit (0–9); for Code 128 it
-/// is the check symbol value (0–102).
+/// is the check symbol value (0–102); for PDF417 it is the error correction
+/// level (0–8), whose codeword count is `2^(level+1)`, and the check
+/// codewords themselves are verified by the symbology model.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Checksum {
@@ -184,33 +203,53 @@ impl Checksum {
     }
 }
 
-/// A linear bar symbol: the resolved module row, its quiet zones and the
-/// symbology metadata that produced it.
+/// A bar symbol: the resolved module row (or stacked module matrix), its
+/// quiet zones and the symbology metadata that produced it.
 ///
-/// `modules` is the symbol's own module row, `true` for a dark module (a
-/// bar) and `false` for a light module (a space). The quiet zone is
+/// `modules` is the symbol's own module storage, `true` for a dark module (a
+/// bar) and `false` for a light module (a space). For a linear symbology
+/// (`rows == 1`) it is the single module row; for a stacked symbology such
+/// as PDF417 it is the module matrix flattened row-major, `rows · width()`
+/// modules long, where `width()` is the width of one row. The quiet zone is
 /// metadata — it is not part of the buffer; projections apply it around the
 /// symbol. The element structure is read from the module row through
-/// [`Bars::elements`].
+/// [`Bars::elements`] (one row at a time for a stacked symbol).
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Bars {
     pub symbology: Symbology,
     pub data: String,
     pub modules: Vec<bool>,
+    #[cfg_attr(
+        feature = "serde",
+        serde(default = "default_rows", skip_serializing_if = "is_single_row")
+    )]
+    pub rows: usize,
     pub quiet_zone: QuietZone,
     pub checksum: Option<Checksum>,
 }
 
+#[cfg(feature = "serde")]
+fn default_rows() -> usize {
+    1
+}
+
+#[cfg(feature = "serde")]
+fn is_single_row(rows: &usize) -> bool {
+    *rows == 1
+}
+
 impl Bars {
-    /// Builds a bar symbol from its resolved parts.
+    /// Builds a linear (single-row) bar symbol from its resolved parts.
     ///
     /// # Errors
     ///
     /// Returns a [`LossReport`] when the module row is empty
-    /// (`empty-modules`), when the quiet zone does not cover the symbology's
-    /// minimum (`quiet-zone`), or when the checksum's algorithm is not the
-    /// one the symbology carries (`checksum-algorithm`).
+    /// (`empty-modules`), when the symbology is not linear (`invalid-rows`:
+    /// a stacked symbology such as PDF417 is built with [`Bars::new_stacked`]),
+    /// when the quiet zone does not cover the symbology's minimum
+    /// (`quiet-zone`), or when the checksum's algorithm is not the one the
+    /// symbology carries (`checksum-algorithm`).
     pub fn new(
         symbology: Symbology,
         data: impl Into<String>,
@@ -218,10 +257,67 @@ impl Bars {
         quiet_zone: QuietZone,
         checksum: Option<Checksum>,
     ) -> Result<Self, LossReport> {
+        Self::new_stacked(symbology, data, 1, modules, quiet_zone, checksum)
+    }
+
+    /// Builds a bar symbol with an explicit row count: `rows` stacked rows
+    /// of `modules` modules (flattened row-major, each row `modules.len() /
+    /// rows` modules wide).
+    ///
+    /// Linear symbologies have exactly one row (`rows == 1`); PDF417 has 3
+    /// to 90 rows.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`LossReport`] when the row count is outside the
+    /// symbology's range or does not divide the module buffer
+    /// (`invalid-rows`), when the module buffer is empty (`empty-modules`),
+    /// when the quiet zone does not cover the symbology's minimum
+    /// (`quiet-zone`), or when the checksum's algorithm is not the one the
+    /// symbology carries (`checksum-algorithm`).
+    pub fn new_stacked(
+        symbology: Symbology,
+        data: impl Into<String>,
+        rows: usize,
+        modules: Vec<bool>,
+        quiet_zone: QuietZone,
+        checksum: Option<Checksum>,
+    ) -> Result<Self, LossReport> {
+        if rows == 0 {
+            return Err(LossReport::loss(
+                "invalid-rows",
+                "a bar symbol needs at least one row",
+            ));
+        }
+        if symbology == Symbology::Pdf417 {
+            if !(3..=90).contains(&rows) {
+                return Err(LossReport::loss(
+                    "invalid-rows",
+                    format!("PDF417 needs 3 to 90 rows, got {rows}"),
+                ));
+            }
+        } else if rows != 1 {
+            return Err(LossReport::loss(
+                "invalid-rows",
+                format!(
+                    "{} is a linear symbology: it has one row, got {rows}",
+                    symbology.title()
+                ),
+            ));
+        }
         if modules.is_empty() {
             return Err(LossReport::loss(
                 "empty-modules",
                 "a bar symbol needs at least one module",
+            ));
+        }
+        if modules.len() % rows != 0 {
+            return Err(LossReport::loss(
+                "invalid-rows",
+                format!(
+                    "a module buffer of {} modules does not divide into {rows} rows",
+                    modules.len()
+                ),
             ));
         }
         let required = symbology.quiet_zone();
@@ -256,25 +352,31 @@ impl Bars {
             symbology,
             data: data.into(),
             modules,
+            rows,
             quiet_zone,
             checksum,
         })
     }
 
-    /// The symbol width in modules (the quiet zone excluded).
+    /// The symbol width in modules (the quiet zone excluded): the module row
+    /// length for a linear symbol, the width of one row for a stacked
+    /// symbol.
     #[must_use]
     pub fn width(&self) -> usize {
-        self.modules.len()
+        self.modules.len().checked_div(self.rows).unwrap_or(0)
     }
 
-    /// The symbol width in modules including both quiet zones.
+    /// The symbol width in modules including both quiet zones (for a stacked
+    /// symbol, the width of one row including the quiet zones).
     #[must_use]
     pub fn total_width(&self) -> usize {
-        usize::from(self.quiet_zone.left) + self.modules.len() + usize::from(self.quiet_zone.right)
+        usize::from(self.quiet_zone.left) + self.width() + usize::from(self.quiet_zone.right)
     }
 
     /// Returns whether the module at `index` is dark, or `None` when the
-    /// index is out of bounds.
+    /// index is out of bounds. For a stacked symbol, `index` runs row-major
+    /// over the flattened module matrix; for a linear symbol it is the
+    /// column index.
     #[must_use]
     pub fn module(&self, index: usize) -> Option<bool> {
         self.modules.get(index).copied()
@@ -287,41 +389,72 @@ impl Bars {
         self.module(index).unwrap_or(false)
     }
 
-    /// The element structure of the module row: each element is an adjacent
-    /// run of modules of one colour, in order.
+    /// The module row of `row`, or `None` when out of range. For a linear
+    /// symbol the only row (index 0) is the module row.
     #[must_use]
-    pub fn elements(&self) -> Vec<Element> {
+    pub fn row(&self, row: usize) -> Option<&[bool]> {
+        if row >= self.rows || self.rows == 0 {
+            return None;
+        }
+        let width = self.width();
+        self.modules.get(row * width..(row + 1) * width)
+    }
+
+    /// The element structure of one row: each element is an adjacent run of
+    /// modules of one colour, in order.
+    #[must_use]
+    pub fn row_elements(&self, row: usize) -> Vec<Element> {
         let mut elements: Vec<Element> = Vec::new();
-        for &dark in &self.modules {
-            match elements.last_mut() {
-                Some(last) if last.dark == dark => last.modules += 1,
-                _ => elements.push(Element { dark, modules: 1 }),
+        if let Some(modules) = self.row(row) {
+            for &dark in modules {
+                match elements.last_mut() {
+                    Some(last) if last.dark == dark => last.modules += 1,
+                    _ => elements.push(Element { dark, modules: 1 }),
+                }
             }
         }
         elements
     }
 
-    /// The number of elements in the module row.
+    /// The element structure of the symbol: each row's runs of adjacent
+    /// modules of one colour, in row order (for a linear symbol, the module
+    /// row). Runs do not merge across row boundaries of a stacked symbol.
+    #[must_use]
+    pub fn elements(&self) -> Vec<Element> {
+        let mut elements: Vec<Element> = Vec::new();
+        for row in 0..self.rows {
+            elements.extend(self.row_elements(row));
+        }
+        elements
+    }
+
+    /// The number of elements in the module row (for a stacked symbol, the
+    /// sum over its rows).
     #[must_use]
     pub fn element_count(&self) -> usize {
         let mut count = 0usize;
-        let mut previous: Option<bool> = None;
-        for &dark in &self.modules {
-            if previous != Some(dark) {
-                count += 1;
-                previous = Some(dark);
+        for row in 0..self.rows {
+            let mut previous: Option<bool> = None;
+            if let Some(modules) = self.row(row) {
+                for &dark in modules {
+                    if previous != Some(dark) {
+                        count += 1;
+                        previous = Some(dark);
+                    }
+                }
             }
         }
         count
     }
 
-    /// The module row as a `1`/`0` string (`1` dark, `0` light).
+    /// The module buffer as a `1`/`0` string (`1` dark, `0` light); for a
+    /// stacked symbol, the rows flattened row-major.
     #[must_use]
     pub fn to_module_string(&self) -> String {
         module_string(&self.modules)
     }
 
-    /// A compact ASCII rendering of the module row (`#` dark, `.` light).
+    /// A compact ASCII rendering of the module buffer (`#` dark, `.` light).
     /// Intended for diagnostics and tests.
     #[must_use]
     pub fn to_ascii(&self) -> String {
@@ -457,11 +590,106 @@ mod tests {
     }
 
     #[test]
+    fn stacked_rows_are_projected_one_row_at_a_time() {
+        let modules = vec![
+            true, false, true, false, true, false, // row 0
+            false, true, false, true, false, true, // row 1
+            true, true, false, false, true, true, // row 2
+        ];
+        let bars = Bars::new_stacked(
+            Symbology::Pdf417,
+            "sample",
+            3,
+            modules,
+            QuietZone::symmetric(2),
+            Some(Checksum::new(ChecksumAlgorithm::ReedSolomon, 0)),
+        )
+        .unwrap();
+        assert_eq!(bars.rows, 3);
+        assert_eq!(bars.width(), 6);
+        assert_eq!(bars.total_width(), 10);
+        assert_eq!(
+            bars.row(0).unwrap(),
+            &[true, false, true, false, true, false]
+        );
+        assert_eq!(
+            bars.row(2).unwrap(),
+            &[true, true, false, false, true, true]
+        );
+        assert_eq!(bars.row(3), None);
+        assert_eq!(bars.row_elements(0).len(), 6);
+        assert_eq!(bars.row_elements(2).len(), 3);
+        assert_eq!(bars.element_count(), 15);
+        assert_eq!(bars.elements().len(), 15);
+        assert_eq!(
+            bars.elements()
+                .iter()
+                .map(|element| element.modules)
+                .sum::<usize>(),
+            bars.modules.len()
+        );
+        assert_eq!(
+            Bars::new_stacked(
+                Symbology::Pdf417,
+                "sample",
+                2,
+                vec![true, false],
+                QuietZone::symmetric(2),
+                Some(Checksum::new(ChecksumAlgorithm::ReedSolomon, 0)),
+            )
+            .unwrap_err()
+            .code(),
+            Some("invalid-rows")
+        );
+        assert_eq!(
+            Bars::new_stacked(
+                Symbology::Pdf417,
+                "sample",
+                3,
+                vec![true, false, true, false],
+                QuietZone::symmetric(2),
+                Some(Checksum::new(ChecksumAlgorithm::ReedSolomon, 0)),
+            )
+            .unwrap_err()
+            .code(),
+            Some("invalid-rows")
+        );
+        assert_eq!(
+            Bars::new_stacked(
+                Symbology::Code39,
+                "sample",
+                2,
+                vec![true, false, true, false],
+                QuietZone::symmetric(10),
+                None,
+            )
+            .unwrap_err()
+            .code(),
+            Some("invalid-rows")
+        );
+        assert_eq!(
+            Bars::new(
+                Symbology::Pdf417,
+                "sample",
+                vec![true, false],
+                QuietZone::symmetric(2),
+                Some(Checksum::new(ChecksumAlgorithm::ReedSolomon, 0)),
+            )
+            .unwrap_err()
+            .code(),
+            Some("invalid-rows")
+        );
+    }
+
+    #[test]
     fn symbology_metadata_is_complete_and_distinct() {
         let names: Vec<&str> = Symbology::ALL.iter().map(|s| s.name()).collect();
-        assert_eq!(names, vec!["code128", "ean13", "upca", "code39"]);
+        assert_eq!(names, vec!["code128", "ean13", "upca", "code39", "pdf417"]);
         let titles: Vec<&str> = Symbology::ALL.iter().map(|s| s.title()).collect();
-        assert_eq!(titles, vec!["Code 128", "EAN-13", "UPC-A", "Code 39"]);
+        assert_eq!(
+            titles,
+            vec!["Code 128", "EAN-13", "UPC-A", "Code 39", "PDF417"]
+        );
         for symbology in Symbology::ALL {
             assert!(!symbology.standard().is_empty());
         }
@@ -469,6 +697,7 @@ mod tests {
         assert_eq!(Symbology::Ean13.quiet_zone(), QuietZone::new(11, 7));
         assert_eq!(Symbology::UpcA.quiet_zone(), QuietZone::symmetric(9));
         assert_eq!(Symbology::Code39.quiet_zone(), QuietZone::symmetric(10));
+        assert_eq!(Symbology::Pdf417.quiet_zone(), QuietZone::symmetric(2));
         assert_eq!(
             Symbology::Code128.checksum_algorithm(),
             Some(ChecksumAlgorithm::Modulo103)
@@ -482,8 +711,13 @@ mod tests {
             Some(ChecksumAlgorithm::Modulo10)
         );
         assert_eq!(Symbology::Code39.checksum_algorithm(), None);
+        assert_eq!(
+            Symbology::Pdf417.checksum_algorithm(),
+            Some(ChecksumAlgorithm::ReedSolomon)
+        );
         assert_eq!(ChecksumAlgorithm::Modulo10.name(), "modulo-10");
         assert_eq!(ChecksumAlgorithm::Modulo103.name(), "modulo-103");
+        assert_eq!(ChecksumAlgorithm::ReedSolomon.name(), "reed-solomon");
     }
 
     #[test]

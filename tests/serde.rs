@@ -3,8 +3,8 @@
 #![cfg(feature = "serde")]
 
 use eikobar::{
-    BarDocument, Bars, Checksum, ChecksumAlgorithm, Code128, Code39, Ean13, Element, LossReport,
-    QuietZone, Symbology, ToBars, UpcA,
+    BarDocument, Bars, Checksum, ChecksumAlgorithm, Code128, Code39, Compaction, Ean13, Element,
+    FromBars, LossReport, Pdf417, Pdf417Options, QuietZone, Symbology, ToBars, UpcA,
 };
 
 #[test]
@@ -65,4 +65,35 @@ fn document_round_trips_through_json() {
     let back: BarDocument = serde_json::from_str(&json).unwrap();
     assert_eq!(back, document);
     assert_eq!(back.len(), 2);
+}
+
+#[test]
+fn pdf417_bars_round_trip_with_rows_and_reed_solomon_checksum() {
+    let symbol = Pdf417::encode("HELLO").unwrap();
+    let bars = symbol.to_bars().unwrap();
+    let json = serde_json::to_string(&bars).unwrap();
+    assert!(json.contains("\"symbology\":\"Pdf417\""), "{json}");
+    assert!(json.contains(&format!("\"rows\":{}", bars.rows)), "{json}");
+    assert!(json.contains("\"algorithm\":\"ReedSolomon\""), "{json}");
+    let back: Bars = serde_json::from_str(&json).unwrap();
+    assert_eq!(back, bars);
+    assert_eq!(Pdf417::from_bars(&back).unwrap(), symbol);
+
+    // A Bars JSON document without the `rows` field defaults to one row.
+    let legacy = r#"{"symbology":"Code39","data":"A","modules":[true,false],"quiet_zone":{"left":10,"right":10},"checksum":null}"#;
+    let legacy_bars: Bars = serde_json::from_str(legacy).unwrap();
+    assert_eq!(legacy_bars.rows, 1);
+    assert_eq!(legacy_bars.width(), 2);
+
+    // Options and compaction round trip through JSON.
+    let options = Pdf417Options::default()
+        .with_compaction(Compaction::Numeric)
+        .with_ec_level(3)
+        .with_columns(4)
+        .with_rows(5);
+    let back: Pdf417Options =
+        serde_json::from_str(&serde_json::to_string(&options).unwrap()).unwrap();
+    assert_eq!(back, options);
+    let compaction: Compaction = serde_json::from_str("\"Auto\"").unwrap();
+    assert_eq!(compaction, Compaction::Auto);
 }
