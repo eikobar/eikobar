@@ -1,12 +1,14 @@
 //! # eikobar — the Eikobar Bar Symbol Model
 //!
-//! The format-neutral super-model for linear (1-D) bar codes: one internal
-//! model for bar-symbol semantics, of which symbologies are encodings. The
-//! first symbologies of this crate are **Code 128** (ISO/IEC 15417),
-//! **EAN-13** and **UPC-A** (ISO/IEC 15420 and the GS1 General
-//! Specifications) and **Code 39** (ISO/IEC 16388). The drawing projection
-//! of a bar symbol is the Eikogram Drawing Model (`eikogram`); its raster
-//! projection is the Eikogram Pixel Model (`eikopixel`).
+//! The format-neutral super-model for linear (1-D) and stacked bar codes: one
+//! internal model for bar-symbol semantics, of which symbologies are
+//! encodings. The symbologies of this crate are **Code 128** (ISO/IEC
+//! 15417), **EAN-13** and **UPC-A** (ISO/IEC 15420 and the GS1 General
+//! Specifications), **Code 39** (ISO/IEC 16388) and **PDF417** (ISO/IEC
+//! 15438), the stacked symbol with text, byte and numeric compaction and
+//! Reed-Solomon error correction. The drawing projection of a bar symbol is
+//! the Eikogram Drawing Model (`eikogram`); its raster projection is the
+//! Eikogram Pixel Model (`eikopixel`).
 //!
 //! ## The projection contract
 //!
@@ -23,27 +25,32 @@
 //! Format-free bar-symbol semantics:
 //!
 //! * **symbology** — [`Symbology::Code128`], [`Symbology::Ean13`],
-//!   [`Symbology::UpcA`] or [`Symbology::Code39`], with the symbology's
-//!   title, standard and minimum quiet zone;
+//!   [`Symbology::UpcA`], [`Symbology::Code39`] or [`Symbology::Pdf417`],
+//!   with the symbology's title, standard and minimum quiet zone;
 //! * **data** — the payload text the symbol was encoded from;
-//! * **module and element structure** — the resolved dark/light module row
-//!   (`true` for a dark module) and its run-length [`Element`] structure;
+//! * **module and element structure** — the resolved dark/light module
+//!   buffer (`true` for a dark module) and its run-length [`Element`]
+//!   structure. A linear symbol has one row (`Bars::rows == 1`); a stacked
+//!   symbol such as PDF417 stores its module matrix flattened row-major in
+//!   `Bars::modules` with `Bars::rows` rows of `Bars::width()` modules;
 //! * **quiet zones** — the light border in modules on each side
 //!   ([`QuietZone`]), metadata that projections apply around the module row;
 //! * **checksum and diagnostics** — the [`Checksum`] the symbol carries and
 //!   the [`LossReport`] every projection answers with.
 //!
-//! A [`Bars`] validates its parts on construction: the module row must be
-//! non-empty, the quiet zone must cover the symbology's minimum, and the
-//! checksum must follow the algorithm the symbology carries. [`BarDocument`]
-//! collects symbols with optional captions for a label sheet.
+//! A [`Bars`] validates its parts on construction: the module buffer must be
+//! non-empty, the row count must fit the symbology, the quiet zone must
+//! cover the symbology's minimum, and the checksum must follow the algorithm
+//! the symbology carries. [`BarDocument`] collects symbols with optional
+//! captions for a label sheet.
 //!
 //! ## Determinism as a design property
 //!
 //! The same model and options always produce the same bytes: the module row
 //! is resolved, the element structure is derived by run-length encoding, the
 //! SVG projection emits one rectangle per dark element in module units, and
-//! the automatic Code 128 set selection resolves ties by a fixed order.
+//! the automatic Code 128 set selection and PDF417 dimension selection
+//! resolve ties by fixed rules.
 //!
 //! ## Symbologies
 //!
@@ -53,6 +60,7 @@
 //! | [`Ean13`] | ISO/IEC 15420; GS1 | 13 digits (L/G parity) | GS1 modulo-10 check digit | 11 / 7 |
 //! | [`UpcA`] | GS1 | 12 digits | GS1 modulo-10 check digit | 9 / 9 |
 //! | [`Code39`] | ISO/IEC 16388 | 43 characters, basic form | none (no mod-43 check) | 10 / 10 |
+//! | [`Pdf417`] | ISO/IEC 15438 | 3–90 rows × 1–30 columns; text, byte, numeric compaction | Reed-Solomon over GF(929), levels 0–8 | 2 / 2 |
 //!
 //! Each encoder validates its input (length, alphabet, checksum) and reports
 //! a [`LossReport`] whose first entry carries a stable code such as
@@ -62,10 +70,12 @@
 //!
 //! * [`to_svg`] renders a [`Bars`] as a dependency-free SVG document in
 //!   module units; [`document_to_svg`] renders a [`BarDocument`] label sheet.
+//!   A stacked symbol draws each row as a horizontal band `bar_height` modules
+//!   high.
 //! * The optional `eikogram` feature carries the [`Bars`] → Eikogram Drawing
 //!   Model projection (`eikobar::eikogram`, the `eikogram::ToDrawing`
 //!   implementation): one filled rectangle per dark element on a module-unit
-//!   canvas.
+//!   canvas (per row band for a stacked symbol).
 //! * The optional `serde` feature derives `Serialize` / `Deserialize` for the
 //!   super-model types ([`Bars`], [`BarDocument`], [`Symbology`],
 //!   [`QuietZone`], [`Element`], [`Checksum`], [`LossReport`]).
@@ -108,6 +118,24 @@
 //! assert_eq!(report.code(), Some("checksum"));
 //! ```
 //!
+//! ```
+//! use eikobar::{Compaction, FromBars, Pdf417, Pdf417Options, Symbology, ToBars};
+//!
+//! let options = Pdf417Options::default()
+//!     .with_compaction(Compaction::Text)
+//!     .with_ec_level(0)
+//!     .with_columns(2)
+//!     .with_rows(4);
+//! let symbol = Pdf417::encode_with("HELLO", &options).unwrap();
+//! assert_eq!(symbol.source_codewords(), &[214, 341, 449]);
+//! assert_eq!(symbol.ec_codewords(), &[872, 845]);
+//! let bars = symbol.to_bars().unwrap();
+//! assert_eq!(bars.symbology, Symbology::Pdf417);
+//! assert_eq!(bars.rows, 4);
+//! assert_eq!(bars.width(), 103);
+//! assert_eq!(Pdf417::from_bars(&bars).unwrap(), symbol);
+//! ```
+//!
 //! ## Feature flags
 //!
 //! No feature is enabled by default; the super-model and the encoders have
@@ -126,8 +154,11 @@
 //! The crate is pure data and deterministic computation: it performs no I/O
 //! and serializes nothing unless the `serde` feature is enabled. The
 //! optional `eikogram` feature adds the vector super-model as a dependency.
-//! PDF417 and the stacked and two-dimensional bar-code families belong to
-//! sibling crates; see the README roadmap.
+//! PDF417 is carried in the same [`Bars`] super-model as the linear
+//! symbologies: its module matrix is flattened row-major in `Bars::modules`
+//! with `Bars::rows` rows. The true two-dimensional matrix families (QR Code,
+//! Data Matrix) belong to the sibling eikomatrix crates; see the README
+//! roadmap.
 
 pub mod bar;
 pub mod code128;
@@ -135,6 +166,8 @@ pub mod code39;
 pub mod ean;
 #[cfg(feature = "eikogram")]
 pub mod eikogram;
+pub mod pdf417;
+mod pdf417_codewords;
 pub mod projection;
 pub mod svg;
 
@@ -147,5 +180,6 @@ pub use code39::Code39;
 pub use ean::{Ean13, UpcA};
 #[cfg(feature = "eikogram")]
 pub use eikogram::{to_drawing, DrawingOptions};
+pub use pdf417::{Compaction, Pdf417, Pdf417Options};
 pub use projection::{FromBars, LossEntry, LossReport, ToBars};
 pub use svg::{document_to_svg, to_default_svg, to_svg, SvgOptions};

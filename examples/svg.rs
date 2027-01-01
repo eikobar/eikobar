@@ -5,14 +5,15 @@
 //! cargo run --example svg -- ean13 590123412345
 //! cargo run --example svg -- upca 03600029145
 //! cargo run --example svg -- code39 EIKOBAR
+//! cargo run --example svg -- pdf417 HELLO
 //! ```
 
 use std::process::ExitCode;
 
-use eikobar::{to_svg, Code128, Code39, Ean13, SvgOptions, ToBars, UpcA};
+use eikobar::{to_svg, Code128, Code39, Ean13, Pdf417, SvgOptions, ToBars, UpcA};
 
 fn usage() -> ExitCode {
-    eprintln!("usage: svg <code128|ean13|upca|code39> <data>");
+    eprintln!("usage: svg <code128|ean13|upca|code39|pdf417> <data>");
     ExitCode::from(2)
 }
 
@@ -26,6 +27,7 @@ fn main() -> ExitCode {
         "ean13" => Ean13::encode(&args[1]).and_then(|symbol| symbol.to_bars()),
         "upca" => UpcA::encode(&args[1]).and_then(|symbol| symbol.to_bars()),
         "code39" => Code39::encode(&args[1]).and_then(|symbol| symbol.to_bars()),
+        "pdf417" => Pdf417::encode(&args[1]).and_then(|symbol| symbol.to_bars()),
         other => {
             eprintln!("unknown symbology {other:?}");
             return usage();

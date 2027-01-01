@@ -503,6 +503,7 @@ mod tests {
             symbology: Symbology::Code39,
             data: String::new(),
             modules: missing_start,
+            rows: 1,
             quiet_zone: QUIET_ZONE,
             checksum: None,
         };
@@ -527,6 +528,7 @@ mod tests {
             symbology: Symbology::Code39,
             data: String::new(),
             modules: missing_stop,
+            rows: 1,
             quiet_zone: QUIET_ZONE,
             checksum: None,
         };
@@ -551,6 +553,7 @@ mod tests {
             symbology: Symbology::Code39,
             data: String::new(),
             modules: inner,
+            rows: 1,
             quiet_zone: QUIET_ZONE,
             checksum: None,
         };
@@ -568,6 +571,7 @@ mod tests {
             symbology: Symbology::Code39,
             data: String::new(),
             modules: empty,
+            rows: 1,
             quiet_zone: QUIET_ZONE,
             checksum: None,
         };
@@ -594,6 +598,7 @@ mod tests {
             symbology: Symbology::Code39,
             data: String::new(),
             modules: unknown,
+            rows: 1,
             quiet_zone: QUIET_ZONE,
             checksum: None,
         };
@@ -613,6 +618,7 @@ mod tests {
             symbology: Symbology::Code39,
             data: String::new(),
             modules: gap,
+            rows: 1,
             quiet_zone: QUIET_ZONE,
             checksum: None,
         };

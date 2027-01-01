@@ -6,8 +6,8 @@ rust-version = "1.73"
 authors = ["Ribose Inc. <open.source@ribose.com>"]
 license = "BSD-2-Clause"
 repository = "https://github.com/eikobar/eikobar"
-description = "The Eikobar Bar Symbol Model: the format-neutral linear bar-code super-model, Code 128 / EAN-13 / UPC-A / Code 39 encoders, and the ToBars / FromBars projection contract"
-keywords = ["barcode", "code128", "ean13", "upca", "code39"]
+description = "The Eikobar Bar Symbol Model: the format-neutral bar-code super-model, Code 128 / EAN-13 / UPC-A / Code 39 / PDF417 encoders, and the ToBars / FromBars projection contract"
+keywords = ["barcode", "code128", "ean13", "code39", "pdf417"]
 categories = ["encoding", "graphics"]
 readme = "README.md"
 
