@@ -386,16 +386,16 @@ impl UpcA {
         let mut offset = 0;
         modules[offset..offset + 3].copy_from_slice(&START_END_GUARD);
         offset += 3;
-        for index in 0..6 {
+        for &digit in &self.digits[..6] {
             modules[offset..offset + 7]
-                .copy_from_slice(&expand7(code_for(self.digits[index], DigitEncoding::L)));
+                .copy_from_slice(&expand7(code_for(digit, DigitEncoding::L)));
             offset += 7;
         }
         modules[offset..offset + 5].copy_from_slice(&CENTRE_GUARD);
         offset += 5;
-        for index in 0..6 {
+        for &digit in &self.digits[6..12] {
             modules[offset..offset + 7]
-                .copy_from_slice(&expand7(code_for(self.digits[6 + index], DigitEncoding::R)));
+                .copy_from_slice(&expand7(code_for(digit, DigitEncoding::R)));
             offset += 7;
         }
         modules[offset..offset + 3].copy_from_slice(&START_END_GUARD);
@@ -689,8 +689,8 @@ mod tests {
 
         let wrong = Ean13::encode("5901234123458").expect_err("a wrong check digit is loud");
         assert_eq!(wrong.code(), Some("checksum"));
-        assert!(wrong.to_string().contains("8"));
-        assert!(wrong.to_string().contains("7"));
+        assert!(wrong.to_string().contains('8'));
+        assert!(wrong.to_string().contains('7'));
 
         assert_eq!(
             UpcA::encode("0360002914")

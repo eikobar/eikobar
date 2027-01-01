@@ -907,29 +907,31 @@ impl TextDecoder {
                     }
                 }
             }
-            DecodeSubMode::Punct => {
-                if value < 29 {
-                    out.push(PUNCT_CHARS[usize::from(value)]);
-                } else if value == 29 {
+            DecodeSubMode::Punct => match value {
+                0..=28 => out.push(PUNCT_CHARS[usize::from(value)]),
+                29 => {
                     self.sub_mode = DecodeSubMode::Alpha;
                     self.latched_mode = DecodeSubMode::Alpha;
                 }
-            }
+                _ => {}
+            },
             DecodeSubMode::AlphaShift => {
                 self.sub_mode = self.prior_to_shift;
-                if value < 26 {
-                    out.push(b'A' + value);
-                } else if value == 26 {
-                    out.push(b' ');
+                match value {
+                    0..=25 => out.push(b'A' + value),
+                    26 => out.push(b' '),
+                    _ => {}
                 }
             }
             DecodeSubMode::PunctShift => {
                 self.sub_mode = self.prior_to_shift;
-                if value < 29 {
-                    out.push(PUNCT_CHARS[usize::from(value)]);
-                } else if value == 29 {
-                    self.sub_mode = DecodeSubMode::Alpha;
-                    self.latched_mode = DecodeSubMode::Alpha;
+                match value {
+                    0..=28 => out.push(PUNCT_CHARS[usize::from(value)]),
+                    29 => {
+                        self.sub_mode = DecodeSubMode::Alpha;
+                        self.latched_mode = DecodeSubMode::Alpha;
+                    }
+                    _ => {}
                 }
             }
         }
