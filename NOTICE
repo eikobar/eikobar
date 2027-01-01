@@ -1,0 +1,24 @@
+eikobar
+Copyright (c) 2026, Ribose Inc.
+
+This product is distributed under the BSD 2-Clause License; see LICENSE.
+
+eikobar is a clean-room implementation of the public linear bar-code
+symbology specifications:
+
+  * Code 128 — ISO/IEC 15417
+  * EAN-13 and UPC-A (EAN/UPC) — ISO/IEC 15420 and the GS1 General
+    Specifications
+  * Code 39 — ISO/IEC 16388
+
+The element-width and character-pattern tables in this crate are the
+numeric encodation tables those standards define. The crate contains no
+third-party source code.
+
+The Eikogram organization carries the vector super-model
+(https://github.com/eikogram), the Eikopixel organization the raster
+super-model (https://github.com/eikopixel), the Eikomatrix organization
+the two-dimensional matrix-symbol super-model
+(https://github.com/eikomatrix), the Eikobar organization this linear
+bar-code super-model, and the Claricle organization the suite and hub
+(https://github.com/claricle). The program is maintained by Ribose Inc.
