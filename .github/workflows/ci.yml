@@ -1,0 +1,75 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  test:
+    name: Rust
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Check lints (default features)
+        run: cargo clippy --all-targets --locked -- -D warnings
+
+      - name: Check lints (serde feature)
+        run: cargo clippy --features serde --all-targets --locked -- -D warnings
+
+      - name: Check lints (eikogram feature)
+        run: cargo clippy --features eikogram --all-targets --locked -- -D warnings
+
+      - name: Check lints (all features)
+        run: cargo clippy --all-features --all-targets --locked -- -D warnings
+
+      - name: Run tests (default features)
+        run: cargo test --locked
+
+      - name: Run tests (serde feature)
+        run: cargo test --features serde --locked
+
+      - name: Run tests (eikogram feature)
+        run: cargo test --features eikogram --locked
+
+      - name: Run tests (all features)
+        run: cargo test --all-features --locked
+
+  msrv:
+    name: MSRV / Rust 1.73
+    runs-on: ubuntu-latest
+    env:
+      CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS: fallback
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: dtolnay/rust-toolchain@1.73.0
+        with:
+          components: clippy, rustfmt
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Check lints (all features)
+        run: cargo clippy --all-features --all-targets --locked -- -D warnings
+
+      - name: Run tests (default features)
+        run: cargo test --locked
+
+      - name: Run tests (all features)
+        run: cargo test --all-features --locked

@@ -1,0 +1,29 @@
+[package]
+name = "eikobar"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.73"
+authors = ["Ribose Inc. <open.source@ribose.com>"]
+license = "BSD-2-Clause"
+repository = "https://github.com/eikobar/eikobar"
+description = "The Eikobar Bar Symbol Model: the format-neutral linear bar-code super-model, Code 128 / EAN-13 / UPC-A / Code 39 encoders, and the ToBars / FromBars projection contract"
+keywords = ["barcode", "code128", "ean13", "upca", "code39"]
+categories = ["encoding", "graphics"]
+readme = "README.md"
+
+[features]
+# No feature is enabled by default: the super-model and the encoders keep
+# the crate's zero-dependency footprint.
+default = []
+# Serde derives for the super-model types (Bars, BarDocument, Symbology,
+# QuietZone, Element, Checksum, LossReport).
+serde = ["dep:serde"]
+# The Bars -> eikogram Drawing Model projection (`eikobar::eikogram`).
+eikogram = ["dep:eikogram"]
+
+[dependencies]
+serde = { version = "1", features = ["derive"], optional = true }
+eikogram = { version = "0.1", optional = true }
+
+[dev-dependencies]
+serde_json = "1"
